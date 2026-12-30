@@ -558,124 +558,162 @@ def solve_rfm(alpha, epsilon, num_collocation, num_boundary):
     }
 
 
-from matplotlib.ticker import FixedLocator, FormatStrFormatter, FuncFormatter
-def plot_rfm_mc_error(result, alpha, epsilon):
-    ev = result["eval"]
-    X, Y, u_rfm, u_mc, abs_error = (
-        ev["x"],
-        ev["y"],
-        ev["u_pred"],
-        ev["u_mc_ref"],
-        ev["abs_error"],
+def plot_parameter_heatmaps(
+    records, alphas, epsilons, output_dir,
+    quantity_label, field_key="u_pred", figure_title=None, filename=None
+):
+    """Draw a compact 3 x 4 parameter heatmap with a flat-ended shared colorbar."""
+    from matplotlib.ticker import ScalarFormatter, FormatStrFormatter
+
+    plt.rcParams.update({
+        "font.family": "serif",
+        "font.size": 10.5,
+        "mathtext.fontset": "stix",
+        "axes.unicode_minus": False,
+        "pdf.fonttype": 42,
+        "ps.fonttype": 42,
+    })
+    os.makedirs(output_dir, exist_ok=True)
+
+    if not records:
+        raise ValueError("No fields were collected for the parameter heatmap.")
+
+    # A common scale is essential for comparing all parameter combinations.
+    all_values = []
+    for rec in records:
+        field = np.asarray(rec[field_key], dtype=float)
+        mask = np.asarray(rec["mask"], dtype=bool)
+        valid = field[mask]
+        valid = valid[np.isfinite(valid)]
+        if valid.size:
+            all_values.append(valid)
+
+    if not all_values:
+        raise ValueError(f"No finite values found for field '{field_key}'.")
+
+    # Both MFET and EP fields are nonnegative. Including zero reproduces
+    # the dark (near-black/purple) exterior background of the original plots.
+    vmin = 0.0
+    vmax = max(float(np.max(v)) for v in all_values)
+    if vmax <= 0.0:
+        vmax = 1.0
+    levels = np.linspace(vmin, vmax, 26)
+
+    record_map = {
+        (float(rec["alpha"]), float(rec["epsilon"])): rec
+        for rec in records
+    }
+
+    nrows, ncols = len(alphas), len(epsilons)
+    fig, axes = plt.subplots(
+        nrows, ncols,
+        figsize=(9.0, 6.6),
+        sharex=True,
+        sharey=True,
+        squeeze=False,
+    )
+    fig.subplots_adjust(
+        left=0.105, right=0.895,
+        bottom=0.095, top=0.905,
+        wspace=0.12, hspace=0.19,
     )
 
-    x_len = domain[1] - domain[0]
-    y_len = domain[3] - domain[2]
-    domain_aspect_ratio = x_len / y_len
-    domain_area = x_len * y_len
+    contour = None
+    theta = np.linspace(0.0, 2.0 * np.pi, 400)
+    circle_x, circle_y = np.cos(theta), np.sin(theta)
 
-    vmin = np.min([np.min(u_rfm), np.min(u_mc)])
-    vmax = np.max([np.max(u_rfm), np.max(u_mc)])
-    levels = np.linspace(vmin, vmax, 100)
+    for i, alpha in enumerate(alphas):
+        for j, epsilon_value in enumerate(epsilons):
+            ax = axes[i, j]
+            rec = record_map.get((float(alpha), float(epsilon_value)))
+            if rec is None:
+                rec = next((
+                    r for r in records
+                    if np.isclose(float(r["alpha"]), float(alpha))
+                    and np.isclose(float(r["epsilon"]), float(epsilon_value))
+                ), None)
+            if rec is None:
+                raise ValueError(
+                    f"Missing result for alpha={alpha}, epsilon={epsilon_value}."
+                )
 
-    exact_6_ticks_main = np.linspace(vmin, vmax, 6)
+            X = np.asarray(rec["x"])
+            Y = np.asarray(rec["y"])
+            field = np.asarray(rec[field_key], dtype=float)
+            mask = np.asarray(rec["mask"], dtype=bool)
 
-    mc_integral = np.mean(u_mc) * domain_area
-    global_rel_error_field = abs_error / (mc_integral + 1e-12)
+            # Keep zero values outside the unit disk instead of masking them:
+            # this gives the same dark exterior background as the original
+            # single-panel contour plots.
+            field_plot = np.where(mask & np.isfinite(field), field, 0.0)
 
-    err_min = 0.0
-    err_max = np.max(global_rel_error_field)
-    exact_6_ticks_err = np.linspace(err_min, err_max, 6)
+            contour = ax.contourf(
+                X, Y, field_plot,
+                levels=levels,
+                cmap="viridis",
+                extend="neither",
+            )
+            ax.plot(circle_x, circle_y, color="black", linewidth=0.55, alpha=0.75)
+            ax.set_xlim(-1.02, 1.02)
+            ax.set_ylim(-1.02, 1.02)
+            ax.set_aspect("equal", adjustable="box")
+            ax.set_xticks([-1.0, 0.0, 1.0])
+            ax.set_yticks([-1.0, 0.0, 1.0])
+            ax.tick_params(
+                axis="both", labelsize=9.5,
+                length=2.8, width=0.7, pad=2.0
+            )
+            ax.grid(False)
 
-    plt.rcParams["axes.labelsize"] = 15
-    plt.rcParams["xtick.labelsize"] = 15
-    plt.rcParams["ytick.labelsize"] = 15
+            if i == 0:
+                ax.set_title(
+                    rf"$\epsilon={epsilon_value:g}$",
+                    fontsize=11.5, pad=5
+                )
+            if i == nrows - 1:
+                ax.set_xlabel(r"$x$", fontsize=11.0, labelpad=2)
+            if j == 0:
+                ax.set_ylabel(r"$y$", fontsize=11.0, labelpad=2)
 
-    fig1, ax1 = plt.subplots(figsize=(6, 6), dpi=120)
-    im1 = ax1.contourf(X, Y, u_rfm, levels=levels, cmap="viridis")
-    ax1.set_title(
-        "MC-fRFM MFET\n" + rf"$\alpha$={alpha}, $\epsilon$={epsilon}",
-        fontsize=17,
-        fontweight="bold",
-        pad=15,
-        multialignment="center",
-    )
-    ax1.set_xlabel("x")
-    ax1.set_ylabel("y")
-    ax1.set_aspect(domain_aspect_ratio, adjustable="box")
-
-    cbar1 = fig1.colorbar(im1, ax=ax1, fraction=0.046, pad=0.04)
-    cbar1.ax.yaxis.set_major_locator(FixedLocator(exact_6_ticks_main))
-    cbar1.ax.yaxis.set_major_formatter(FormatStrFormatter("%.2f"))
-
-    plt.tight_layout()
-    fname1 = os.path.join(OUTPUT_DIR, f"rfm_alpha{alpha}_eps{epsilon}.png")
-    plt.savefig(fname1, dpi=300, bbox_inches="tight")
-    plt.close(fig1)
-
-    fig2, ax2 = plt.subplots(figsize=(6, 6), dpi=120)
-    im2 = ax2.contourf(X, Y, u_mc, levels=levels, cmap="viridis")
-    ax2.set_title(
-        "MC MFET Reference\n" + rf"$\alpha$={alpha}, $\epsilon$={epsilon}",
-        fontsize=17,
-        fontweight="bold",
-        pad=15,
-        multialignment="center",
-    )
-    ax2.set_xlabel("x")
-    ax2.set_ylabel("y")
-    ax2.set_aspect(domain_aspect_ratio, adjustable="box")
-
-    cbar2 = fig2.colorbar(im2, ax=ax2, fraction=0.046, pad=0.04)
-    cbar2.ax.yaxis.set_major_locator(FixedLocator(exact_6_ticks_main))
-    cbar2.ax.yaxis.set_major_formatter(FormatStrFormatter("%.2f"))
-
-    plt.tight_layout()
-    fname2 = os.path.join(OUTPUT_DIR, f"mc_alpha{alpha}_eps{epsilon}.png")
-    plt.savefig(fname2, dpi=300, bbox_inches="tight")
-    plt.close(fig2)
-
-    fig3, ax3 = plt.subplots(figsize=(6, 6), dpi=120)
-    im3 = ax3.contourf(X, Y, global_rel_error_field, levels=100, cmap="viridis")
-    ax3.set_title(
-        "Relative Error",
-        fontsize=17,
-        fontweight="bold",
-        pad=15,
-        multialignment="center",
-    )
-    ax3.set_xlabel("x")
-    ax3.set_ylabel("y")
-    ax3.set_aspect(domain_aspect_ratio, adjustable="box")
-
-    cbar3 = fig3.colorbar(im3, ax=ax3, fraction=0.046, pad=0.04)
-
-    if err_max > 0:
-        exp = int(np.floor(np.log10(err_max)))
-        scale = 10**exp
-        cbar3.ax.text(
-            0.5,
-            1.02,
-            f"1e{exp}",
-            transform=cbar3.ax.transAxes,
-            ha="center",
-            va="bottom",
-            fontsize=12,
+        row_box = axes[i, 0].get_position()
+        row_center = 0.5 * (row_box.y0 + row_box.y1)
+        fig.text(
+            0.052, row_center,
+            rf"$\alpha={alpha:g}$",
+            ha="center", va="center",
+            rotation=90,
+            fontsize=11.5,
         )
-        cbar3.ax.yaxis.set_major_locator(FixedLocator(exact_6_ticks_err))
-        cbar3.ax.yaxis.set_major_formatter(
-            FuncFormatter(lambda val, pos: f"{val / scale:.2f}")
-        )
+
+    if figure_title is None:
+        figure_title = quantity_label
+    fig.suptitle(figure_title, fontsize=13.0, y=0.965)
+
+    # A rectangular colorbar (no triangular extension at either end).
+    cax = fig.add_axes([0.918, 0.16, 0.018, 0.68])
+    cbar = fig.colorbar(contour, cax=cax, extend="neither")
+    cbar.set_ticks(np.linspace(vmin, vmax, 5))
+    cbar.ax.tick_params(labelsize=9.5, length=2.5, width=0.7)
+    cbar.set_label(quantity_label, fontsize=10.5, labelpad=7)
+
+    if field_key == "relative_error_field":
+        # Keep scientific notation for small pointwise relative errors.
+        formatter = ScalarFormatter(useMathText=True)
+        formatter.set_powerlimits((-2, 2))
+        cbar.formatter = formatter
+        cbar.update_ticks()
     else:
-        cbar3.ax.yaxis.set_major_locator(FixedLocator(exact_6_ticks_err))
-        cbar3.ax.yaxis.set_major_formatter(FormatStrFormatter("%.2f"))
+        # Display MFET/EP colorbar tick labels uniformly to two decimals.
+        cbar.ax.yaxis.set_major_formatter(FormatStrFormatter("%.2f"))
 
-    plt.tight_layout()
-    fname3 = os.path.join(OUTPUT_DIR, f"error_alpha{alpha}_eps{epsilon}.png")
-    plt.savefig(fname3, dpi=300, bbox_inches="tight")
-    plt.close(fig3)
-
-    print(f"Generated 3 separate figures for alpha={alpha}, eps={epsilon}")
+    if filename is None:
+        filename = f"{quantity_label}_parameter_heatmap"
+    png_path = os.path.join(output_dir, filename + ".png")
+    pdf_path = os.path.join(output_dir, filename + ".pdf")
+    fig.savefig(png_path, dpi=600, bbox_inches="tight")
+    fig.savefig(pdf_path, bbox_inches="tight")
+    plt.close(fig)
+    print(f"Saved parameter heatmap: {png_path} and {pdf_path}")
 
 def plot_amfet_sensitivity(records, alphas, epsilons, output_dir):
     from matplotlib.ticker import MaxNLocator, FormatStrFormatter
@@ -744,7 +782,7 @@ def plot_amfet_sensitivity(records, alphas, epsilons, output_dir):
         return ax.legend(loc="best", **common)
 
     def draw_panel(group_key, x_key, group_values, xlabel, filename, legend_type):
-
+        # 单张图尺寸：适合先单独看，也适合后面 4 图拼接
         fig, ax = plt.subplots(figsize=(6.0, 5.0), dpi=300)
         fig.subplots_adjust(left=0.19, right=0.94, bottom=0.16, top=0.92)
 
@@ -858,7 +896,7 @@ def plot_amfet_sensitivity(records, alphas, epsilons, output_dir):
         )
 
 
-
+        # 图例放坐标轴内部，更适合后面四图拼接
         place_legend(fig, ax, dict(loc="upper right"))
 
 
@@ -903,6 +941,7 @@ def main():
     print("2D Mixed Convection - Fractional Equation MFET Automated Batch Testing Started")
     print("=" * 72)
     amfet_records = []
+    heatmap_records = []
 
     for a in alphas:
 
@@ -939,6 +978,23 @@ def main():
             )
 
             ev = result["eval"]
+            heatmap_records.append({
+                "alpha": ALPHA,
+                "epsilon": epsilon,
+                "x": ev["x"].copy(),
+                "y": ev["y"].copy(),
+                "u_pred": ev["u_pred"].copy(),
+                "mask": ev["mask"].copy(),
+                "relative_error_field": (
+                    ev["abs_error"].copy()
+                    / (
+                        np.mean(ev["u_mc_ref"])
+                        * (domain[1] - domain[0])
+                        * (domain[3] - domain[2])
+                        + 1e-12
+                    )
+                ),
+            })
             amfet_records.append({
             
                 "alpha": ALPHA,
@@ -968,13 +1024,26 @@ def main():
             print("=" * 72)
             # ================================================================
 
-            plot_rfm_mc_error(result, ALPHA, epsilon)
             
             del result, ev
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
                 torch.cuda.synchronize()
             gc.collect()
+    plot_parameter_heatmaps(
+        heatmap_records, alphas, epsilons, OUTPUT_DIR,
+        quantity_label="MFET",
+        field_key="u_pred",
+        figure_title="MC-fRFM MFET",
+        filename="MFET_parameter_heatmap",
+    )
+    plot_parameter_heatmaps(
+        heatmap_records, alphas, epsilons, OUTPUT_DIR,
+        quantity_label="Relative error",
+        field_key="relative_error_field",
+        figure_title="MFET relative error",
+        filename="MFET_relative_error_heatmap",
+    )
     plot_amfet_sensitivity(amfet_records, alphas, epsilons, OUTPUT_DIR)
 
 

@@ -14,15 +14,14 @@ Adjust `CUDA_VISIBLE_DEVICES` according to your GPU configuration before running
 
 ## Acknowledgements
 
-- The random feature approximation follows [Chen et al. (2022)](https://doi.org/10.4208/jml.220726). The bundled `pyrfm/` directory is based on [pyRFM](https://github.com/IFaay/pyRFM) (v0.2.6) and is included for reproducibility.
-- The MC-fPINNs comparison follows [Guo et al. (2022)](https://doi.org/10.1016/j.cma.2022.115523), using an implementation adapted from the code of [Hu et al. (2024)](https://doi.org/10.1016/j.cma.2024.117448).
+- The bundled `pyrfm/` directory is adapted from [pyRFM](https://github.com/IFaay/pyRFM) (v0.2.6).
 - The FEM comparison uses the [PyNucleus](https://github.com/sandialabs/PyNucleus) package (version 1.1rc0).
 
 ## Running the Experiments
 
 Run the Python scripts in the corresponding directories.
-For the sensitivity analysis, run the MFET and EP scripts
-before generating the figures:
+
+For the sensitivity analysis, run the MFET and EP scripts before generating the figures:
 
 ```bash
 python Pure_Jump_2D/Sensitivity_Analysis/run_sensitivity_disk_mfet.py
@@ -30,11 +29,8 @@ python Pure_Jump_2D/Sensitivity_Analysis/run_sensitivity_disk_ep.py
 python Pure_Jump_2D/Sensitivity_Analysis/plot_disk_sensitivity.py
 ```
 
-For the FEM and MC-fPINNs comparisons, use `--all` to
-run all parameter combinations:
+For the FEM comparison, use `--all` to run all parameter combinations:
 
 ```bash
 python FEM/FEM_PyNucleus_MFET_2D.py --all
-python MC-fPINN/MCFPINN_Guo2022_MFET_2D.py --all
-python MC-fPINN/MCFPINN_Guo2022_Poisson_2D.py --all
 ```
